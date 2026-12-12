@@ -61,7 +61,7 @@ node /path/to/plugin/scripts/rk.mjs doctor --cwd /path/to/project
 node /path/to/plugin/scripts/rk.mjs check-notes --cwd /path/to/project
 ```
 
-`doctor` 检查有效配置、Git 可见性和快照是否完整，不验证原生插件加载。`check-notes` 只检查采用插件标记的决定记录及本地链接，忽略未标记 ADR，并跳过所有名为 archived 的子树；它不判断内容是否真实、是否遗漏应写的笔记，也不读取 Hook 日志。
+`doctor` 分开检查有效配置、Git 工作区、快照和可选的宿主数据目录。它不验证目录写权限或原生插件加载。`check-notes` 只检查采用插件标记的决定记录及本地链接，忽略未标记 ADR，并跳过所有名为 archived 的子树；它不判断内容是否真实、是否遗漏应写的笔记，也不读取 Hook 日志。
 
 要观察实际事件，启用 diagnostics 并按 [本地 Hook 核验](hook-diagnostics.md) 操作。诊断默认关闭；开启后只记录固定类别的有界数据，不保存提示、文件内容或原始错误。安装与信任管理见 [安装指南](installation.md)。
 

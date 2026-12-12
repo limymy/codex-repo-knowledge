@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { isRecord, boundedRead, checkedPath } from './io.mjs';
 import { loadConfig } from './config.mjs';
 import { repositoryRoot, snapshot } from './git.mjs';
-import { openStore, stateKey, locked, readState, writeState } from './store.mjs';
+import { STATE_DIRECTORY, openStore, stateKey, locked, readState, writeState } from './store.mjs';
 export const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const banner = boundedRead(path.join(PLUGIN_ROOT, 'rules/bootstrap.md'), 12000).toString('utf8');
 const context = (event, text) => ({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
@@ -77,24 +77,25 @@ export function recordReview({ dataRoot, key, docs, notes, reason }) {
   if (![docs, notes].every(x => ['updated', 'not-needed', 'deferred'].includes(x))) throw new Error('docs and notes must each be updated, not-needed or deferred');
   if (typeof reason !== 'string' || reason.trim().length < 3 || reason.length > 400 || /[\x00-\x08\x0b-\x1f]/.test(reason)) throw new Error('Supply a brief non-sensitive reason (3–400 characters)');
   // Reading the ticket establishes the expected repository, never a project write path.
-  if (typeof dataRoot !== 'string' || !path.isAbsolute(dataRoot)) throw new Error('data-dir must be absolute');
-  const tentative = path.join(dataRoot, 'repo-knowledge-state-v1');
+  if (typeof dataRoot !== 'string' || !path.isAbsolute(dataRoot)) throw failure('data-missing');
+  if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw new Error('Turn-state identifier must be a 64-character lowercase hexadecimal value');
+  const tentative = path.join(dataRoot, STATE_DIRECTORY);
   // Validate all parent components before reading anything.
-  checkedPath(path.parse(tentative).root, path.relative(path.parse(tentative).root, tentative));
-  const s = readState(tentative, key);
-  if (!s) throw new Error('Review token is missing or expired');
-  const root = repositoryRoot(s.root);
-  if (root !== s.root) throw new Error('Repository identity changed');
-  const cfg = loadConfig(root);
-  if (!cfg.enabled) throw new Error('Repo Knowledge is disabled for this repository');
-  const dir = openStore(dataRoot, root);
-  if (!dir) throw new Error('Review state is unavailable');
+  atStage('data-unsafe', () => checkedPath(path.parse(tentative).root, path.relative(path.parse(tentative).root, tentative)));
+  const s = atStage('state-read', () => readState(tentative, key));
+  if (!s) throw failure('review-unavailable');
+  const root = atStage('git-worktree', () => repositoryRoot(s.root));
+  if (root !== s.root) throw failure('review-unavailable');
+  const cfg = atStage('config-invalid', () => loadConfig(root));
+  if (!cfg.enabled) throw failure('review-unavailable');
+  const dir = atStage('data-access', () => openStore(dataRoot, root));
+  if (!dir) throw failure('review-unavailable');
   return locked(dir, key, () => {
-    const current = readState(dir, key);
-    if (!current) throw new Error('Review token expired');
-    const snap = snapshot(root);
+    const current = atStage('state-read', () => readState(dir, key));
+    if (!current) throw failure('review-unavailable');
+    const snap = atStage('git-snapshot', () => snapshot(root));
     current.review = { docs, notes, reason: reason.trim(), digest: snap.complete ? snap.digest : null, at: Date.now() };
-    writeState(dir, key, current);
+    atStage('state-write', () => writeState(dir, key, current));
     return { recorded: true, snapshotComplete: snap.complete, docs, notes };
   });
 }

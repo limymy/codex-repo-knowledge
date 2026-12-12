@@ -32,6 +32,6 @@ The baseline includes pre-existing work; unchanged pre-existing dirt does not tr
 
 The plugin scripts do not write project knowledge. The agent follows the project-owned convention, and can decline unnecessary writes. The optional note checker validates only files bearing `<!-- repo-knowledge:decision -->`; it leaves unmarked ADR formats alone and never creates a notes directory. It checks structure and local file links, not truthful reasoning, requirement coverage, anchor targets or external sites.
 
-The source map is small: `runtime.mjs` handles events; `git.mjs` snapshots; `store.mjs` isolates state; `config.mjs` validates locations; `notes.mjs` validates opt-in records. CLI and hook entry points adapt those functions without running a second agent.
+The source map is small: `runtime.mjs` handles events; `git.mjs` snapshots; `store.mjs` isolates state; `config.mjs` validates locations; `notes.mjs` validates opt-in records. CLI and hook entry points share a closed failure catalog. The read-only doctor isolates configuration, snapshot and optional plugin-data checks; diagnostics distinguishes absent history from unreadable records. Neither command treats shell checks as native host evidence.
 
 可选 `check-notes` 仅检查带插件标记的记录，并跳过所有名为 `archived` 的子树；归档内容不在该结构检查覆盖内。
