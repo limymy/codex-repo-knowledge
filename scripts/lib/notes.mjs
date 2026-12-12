@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { boundedRead, checkedPath } from './io.mjs';
+import { atStage } from './failures.mjs';
 import { loadConfig } from './config.mjs';
 export const NOTE_MARKER = '<!-- repo-knowledge:decision -->';
 function proseOnly(text) {
@@ -58,7 +59,7 @@ export function inspectNote(text, relative, root) {
   return problems;
 }
 export function checkNotes(root) {
-  const cfg = loadConfig(root);
+  const cfg = atStage('config-invalid', () => loadConfig(root));
   const base = checkedPath(root, cfg.notesRoot);
   if (!fs.existsSync(base)) return { checked: 0, errors: [] };
   const files = [];
