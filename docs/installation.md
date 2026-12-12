@@ -25,7 +25,7 @@ codex plugin add repo-knowledge@codex-repo-knowledge
 codex plugin list --marketplace codex-repo-knowledge --json
 ```
 
-以上命令也适用于 Windows PowerShell。当前版本为 `0.1.0-alpha.2+codex.20260930145548`；将列表中的安装版本与本仓库 `.codex-plugin/plugin.json` 核对。marketplace 名为 `codex-repo-knowledge`，插件名为 `repo-knowledge`。若已有同名 marketplace，先用 `codex plugin marketplace list` 检查来源，避免装到另一副本。
+以上命令也适用于 Windows PowerShell。当前版本为 `0.1.0-alpha.3`；将列表中的安装版本与本仓库 `.codex-plugin/plugin.json` 核对。marketplace 名为 `codex-repo-knowledge`，插件名为 `repo-knowledge`。若已有同名 marketplace，先用 `codex plugin marketplace list` 检查来源，避免装到另一副本。
 
 ### 使用本地源码开发
 

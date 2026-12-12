@@ -20,7 +20,7 @@ If a changed task has no valid status, one advisory continuation is allowed, wit
 
 All outcomes remain agent self-reports, not proof of semantic correctness, authorship or awareness of concurrent changes. The optional legacy review CLI still accepts `--turn-state-id` or legacy `--key`, but is not the normal model workflow: its writer needs plugin-data access that ordinary model tools may not have. The default protocol does not require expanding the workspace sandbox.
 
-Missing turn IDs/data, incomplete snapshots, concurrent locks, malformed configuration or corrupt state produce bounded diagnostics without forcing continuation. No transcript or arbitrary shell-command parsing occurs.
+Normal skips (missing Stop turn ID or baseline, disabled tracking, unchanged work) do not masquerade as exceptions. The hook entry validates size, UTF-8, JSON and event shape before runtime execution. Runtime boundaries classify config, Git snapshot, plugin-data preparation, lock acquisition and state I/O. The same closed failure codes drive actionable host messages and opt-in records; legacy records remain readable. Failure returns an advisory system message, never a continuation. No transcript or arbitrary shell-command parsing occurs.
 
 ## Change-detection limits
 

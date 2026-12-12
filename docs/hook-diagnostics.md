@@ -36,6 +36,22 @@ node /path/to/installed/plugin/scripts/rk.mjs diagnostics --cwd /path/to/test-re
 
 三个路径都必须来自已确认的信息。源码目录、doctor 输出或自行创建的临时目录不能代替宿主数据目录；本文不提供猜测的 App 日志位置。
 
+## 先看提示里的事件和故障码
+
+新版本的提示形如 `Repo Knowledge [Stop / state-read]: …`。事件表示哪一步未完成，故障码区分该步骤里的问题。提示后的 “no continuation requested” 表示插件没有要求 Codex 继续一轮，不会回滚已经完成的工作。
+
+| 提示中的故障码 | 优先检查 |
+| --- | --- |
+| `input-read`、`input-limit`、`input-encoding`、`input-json`、`input-event` | Codex 与 Hook 之间的输入。记录 Host 版本、报错时机和故障码，不要上传原始 JSON 或答复正文。解析失败时事件可能未知。 |
+| `runtime-init` | 当前安装版本和插件附带文件是否完整；不要手改安装缓存。 |
+| `config-invalid` | 检查项目根目录的 `.repo-knowledge.json` 与配置的目录。 |
+| `git-snapshot` | 在同一工作区用 `doctor` 检查 Git 和快照。终端结果不一定代表桌面 Hook 的环境。 |
+| `data-missing`、`data-unsafe`、`data-access` | 检查宿主提供的插件数据目录。不要把该目录指向业务仓库，也不要关闭路径检查。 |
+| `state-busy`、`state-lock`、`state-read`、`state-write` | 区分同回合锁、读状态和保存失败。先试新回合；不要删除仍可能使用的锁。 |
+| `runtime-error` | 未分类异常。保留故障码和触发时机，避免靠猜测重装。 |
+
+宿主未启动 Node、命令未获信任等发生在插件进程启动之前的问题，不会生成上述提示。没有回合 ID 或起始快照时，Stop 仍可正常跳过，不是故障。输入解析或配置错误可能发生在诊断记录可写之前；即使没有记录，界面上的故障码仍有用。
+
 ## 判断事件与维护效果
 
 事件记录包含 UTC 时间、事件名、白名单来源、阶段和固定结果类别：
@@ -47,7 +63,7 @@ node /path/to/installed/plugin/scripts/rk.mjs diagnostics --cwd /path/to/test-re
 | context-produced | 生成了维护职责上下文 |
 | reminder-produced | 生成了收尾提醒 |
 | warning-produced / no-op | 返回提示或正常放行 |
-| failed / runtime-error | 处理失败；不记录原始错误文本 |
+| failed / 固定故障码 | 处理失败；读取器增加对应 `stage`，不记录原始错误文本 |
 
 completed 在标准输出写入之前记录，所以单靠它不能证明宿主收到上下文，更不能证明模型采用了规则。手工运行脚本也会产生记录，不能拿这种记录冒充宿主原生事件。恢复和压缩须使用宿主真实的 resume/compact 操作；普通续聊不能替代。
 

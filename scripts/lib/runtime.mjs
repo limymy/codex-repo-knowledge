@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { atStage, failure } from './failures.mjs';
 import { parseFinalStatus, finalStatusInstructions, FINAL_STATUS_LIMIT } from './final-status.mjs';
 import { fileURLToPath } from 'node:url';
 import { isRecord, boundedRead, checkedPath } from './io.mjs';
@@ -13,14 +14,14 @@ export function ackArguments(dataRoot, key) {
   return ['node', path.join(PLUGIN_ROOT, 'scripts/rk.mjs'), 'review', '--data-dir', dataRoot, '--turn-state-id', key];
 }
 export function handleEvent(event, env = process.env) {
-  if (!isRecord(event) || typeof event.hook_event_name !== 'string') throw new Error('Expected a hook event object');
+  if (!isRecord(event) || typeof event.hook_event_name !== 'string') throw failure('input-event');
   if (!['SessionStart', 'UserPromptSubmit', 'Stop'].includes(event.hook_event_name)) return {};
   if (event.agent_id) return {};
   if (event.permission_mode === 'plan' && event.hook_event_name !== 'SessionStart') return {};
   let root;
   try { root = repositoryRoot(event.cwd); }
   catch { return event.hook_event_name === 'SessionStart' ? warning('No accessible Git worktree; automatic hooks are inactive here. The skill remains available when explicitly useful.') : {}; }
-  const cfg = loadConfig(root);
+  const cfg = atStage('config-invalid', () => loadConfig(root));
   if (!cfg.enabled) return {};
   if (event.hook_event_name === 'SessionStart') {
     const paths = { skill: path.join(PLUGIN_ROOT, 'skills/repo-knowledge/SKILL.md'), repo: root, docsRoot: cfg.docsRoot, notesRoot: cfg.notesRoot };
@@ -35,18 +36,21 @@ export function handleEvent(event, env = process.env) {
   try { key = stateKey(root, event.session_id, event.turn_id); }
   catch { return event.hook_event_name === 'UserPromptSubmit' ? warning('This host omitted stable turn identifiers; startup guidance still works, but the reminder is disabled.') : {}; }
   const dataRoot = env.PLUGIN_DATA || env.CLAUDE_PLUGIN_DATA;
-  const dir = openStore(dataRoot, root, { create: event.hook_event_name === 'UserPromptSubmit' });
+  const dir = atStage('data-access', () => openStore(dataRoot, root, { create: event.hook_event_name === 'UserPromptSubmit' }));
   if (!dir) return {};
   return locked(dir, key, () => {
-    const previous = readState(dir, key);
-    if (previous && previous.root !== root) throw new Error('Turn state belongs to another repository');
+    const previous = atStage('state-read', () => readState(dir, key));
+    if (previous && previous.root !== root) throw failure('state-read');
     if (event.hook_event_name === 'UserPromptSubmit') {
       // Preserve the original baseline if the same event is delivered again.
-      if (!previous) writeState(dir, key, { version: 1, root, created: Date.now(), baseline: snapshot(root), reminded: false, review: null });
+      if (!previous) {
+        const baseline = atStage('git-snapshot', () => snapshot(root));
+        atStage('state-write', () => writeState(dir, key, { version: 1, root, created: Date.now(), baseline, reminded: false, review: null }));
+      }
       return context('UserPromptSubmit', finalStatusInstructions());
     }
     if (!previous) return {};
-    const current = snapshot(root);
+    const current = atStage('git-snapshot', () => snapshot(root));
     if (!previous.baseline?.complete || !current.complete) return warning('Bounded change detection was incomplete; no forced continuation. Follow the ordinary docs/decisions review rule.');
     // Only the matching main-thread turn can reach this state. Never rebind an
     // already-consumed final message to later filesystem changes on duplicate Stop.
@@ -56,15 +60,15 @@ export function handleEvent(event, env = process.env) {
     if (finalStatus && !accepted.includes(finalStatus.messageHash)) {
       if (accepted.length === 8) return warning('Final-status history budget reached; no continuation requested.');
       previous.acceptedFinalHashes = [...accepted, finalStatus.messageHash];
-      if (!needsReview) { writeState(dir, key, previous); return {}; }
+      if (!needsReview) { atStage('state-write', () => writeState(dir, key, previous)); return {}; }
       previous.review = { ...finalStatus, reason: 'Reported in current final assistant status.', digest: current.digest, at: Date.now(), source: 'stop-final-status' };
-      writeState(dir, key, previous);
+      atStage('state-write', () => writeState(dir, key, previous));
       return {};
     }
     if (!needsReview || previous.reminded || event.stop_hook_active === true) return {};
     if (typeof event.last_assistant_message !== 'string' || Buffer.byteLength(event.last_assistant_message, 'utf8') > FINAL_STATUS_LIMIT) return warning('This host did not supply the current final assistant message; automatic final-status collection is unavailable. No continuation requested.');
     previous.reminded = true;
-    writeState(dir, key, previous);
+    atStage('state-write', () => writeState(dir, key, previous));
     return { decision: 'block', reason:
       'Repo Knowledge: the worktree or HEAD changed since this user turn and has no matching knowledge-maintenance status. This is NOT proof that docs or notes must be written, nor proof that you authored every change. Perform one narrow knowledge-maintenance check against the authorized task, existing docs and active decisions. If already done, do not repeat it. Both outcomes may be not-needed; deferred is allowed. Honor read-only scope and do not touch concurrent or pre-existing user work. Do not rerun unrelated tests, commit, push or expand the task. Load the repo-knowledge skill only if writing guidance is needed. ' + finalStatusInstructions() + ' This plugin will not request another continuation for this turn.' };
   });

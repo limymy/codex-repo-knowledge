@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { failureStage, isFailureCode } from './failures.mjs';
 import { openStore, locked } from './store.mjs';
 import { checkedPath, hash, readJson, atomicJson } from './io.mjs';
 import { repositoryRoot } from './git.mjs';
@@ -6,7 +7,8 @@ import { loadConfig } from './config.mjs';
 export const DIAGNOSTIC_LIMIT = 128;
 const EVENTS = ['SessionStart', 'UserPromptSubmit', 'Stop'];
 const PHASES = ['started', 'completed', 'failed'];
-const RESULTS = ['pending', 'context-produced', 'reminder-produced', 'warning-produced', 'no-op', 'runtime-error'];
+const RESULTS = ['pending', 'context-produced', 'reminder-produced', 'warning-produced', 'no-op'];
+const validResult = (phase, result) => phase === 'failed' ? isFailureCode(result) : RESULTS.includes(result);
 const SOURCES = ['startup', 'resume', 'clear', 'compact', 'unspecified'];
 function location(dataRoot, root, create) {
   const dir = openStore(dataRoot, root, { create });
@@ -18,7 +20,7 @@ function entries(file) {
   if (value.version !== 1 || !Array.isArray(value.events) || value.events.length > DIAGNOSTIC_LIMIT) throw new Error('Invalid diagnostics');
   // Rebuild from a closed schema: never echo extra fields or arbitrary disk text.
   return value.events.map(e => {
-    if (!e || !EVENTS.includes(e.event) || !PHASES.includes(e.phase) || !RESULTS.includes(e.result) || !SOURCES.includes(e.source) ||
+    if (!e || !EVENTS.includes(e.event) || !PHASES.includes(e.phase) || !validResult(e.phase, e.result) || !SOURCES.includes(e.source) ||
         typeof e.at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(e.at)) throw new Error('Invalid diagnostics');
     return { at: e.at, event: e.event, source: e.source, phase: e.phase, result: e.result };
   });
@@ -40,7 +42,7 @@ export function beginDiagnostic(event, env = process.env) {
 export function recordDiagnostic(ticket, phase, result) {
   if (!ticket) return false;
   try {
-    if (!PHASES.includes(phase) || !RESULTS.includes(result)) return false;
+    if (!PHASES.includes(phase) || !validResult(phase, result)) return false;
     return locked(ticket.dir, ticket.key, () => {
       const events = entries(ticket.file);
       events.push({ at: new Date().toISOString(), event: ticket.event, source: ticket.source, phase, result });
@@ -61,6 +63,6 @@ export function diagnosticStatus({ cwd, dataRoot }) {
     const root = repositoryRoot(cwd);
     const cfg = loadConfig(root);
     const loc = location(dataRoot, root, false);
-    return { status: 'read', enabled: cfg.enabled && cfg.diagnostics, events: loc ? entries(loc.file) : [], limits };
+    return { status: 'read', enabled: cfg.enabled && cfg.diagnostics, events: loc ? entries(loc.file).map(event => event.phase === 'failed' ? { ...event, stage: failureStage(event.result) } : event) : [], limits };
   } catch { return { status: 'unavailable', errorCategory: 'configuration-or-state-unavailable', events: [], limits }; }
 }

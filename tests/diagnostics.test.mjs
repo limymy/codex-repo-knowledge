@@ -68,7 +68,7 @@ test('runtime failures have fixed category without raw repository-controlled err
   fs.writeFileSync(path.join(ticket.dir,turn),'SECRET_INVALID_JSON');
   hookProcess(f,f.event('Stop'));
   const last=status(f).events.at(-1);
-  assert.equal(last.phase,'failed'); assert.equal(last.result,'runtime-error');
+  assert.equal(last.phase,'failed'); assert.equal(last.result,'state-read'); assert.equal(last.stage,'state-read');
   assert.equal(JSON.stringify(status(f)).includes('SECRET_INVALID_JSON'),false);
 });
 
